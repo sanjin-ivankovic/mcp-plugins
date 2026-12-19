@@ -1,0 +1,152 @@
+---
+# CI for mcp-plugins: secret scan, lint (shared components), Python tests and
+# a manifest check. No image build and no deploy: the plugin is installed
+# from this repo by `claude plugin marketplace add`. The GitHub mirror runs
+# on the "GitHub Mirror" schedule (SCHEDULE_TYPE=mirror) like every other
+# mirrored repo.
+default:
+  tags:
+    - docker
+  interruptible: true
+
+workflow:
+  auto_cancel:
+    on_new_commit: interruptible
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"'
+    - when: never
+
+stages:
+  - scan
+  - lint
+  - test
+  - mirror
+
+variables:
+  # Unpinned on purpose: the runner pulls latest on every job, so a ci-base
+  # rebuild needs no MR here.
+  CI_IMAGE: $HARBOR_HOST/homelab/ci-components/ci:latest
+
+include:
+  - component: $CI_SERVER_FQDN/homelab/ci-components/scan-secrets@6
+  - component: $CI_SERVER_FQDN/homelab/ci-components/lint-shell@6
+  - component: $CI_SERVER_FQDN/homelab/ci-components/lint-yaml@6
+  # Failure alert for main pipelines (ntfy topic ci).
+  - component: $CI_SERVER_FQDN/homelab/ci-components/notify-ntfy@6
+  # Sanitized GitHub portfolio mirror (ci-base carries the /opt/ci tooling).
+  - component: $CI_SERVER_FQDN/homelab/ci-components/mirror-github@6
+    inputs:
+      vault: true
+      repo_name: mcp-plugins
+
+# The repo's own jobs run on MRs and main pushes only, each when its files
+# change; a schedule pipeline carries just the mirror.
+
+# No version in the manifests, exact third-party pins, server module names;
+# tool names in the consumer skills against docs/TOOLS.md and
+# .ci/third_party_tools.txt.
+lint:manifests:
+  stage: lint
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - changes:
+        - .claude-plugin/**/*
+        - plugins/*/.claude-plugin/**/*
+        - plugins/homelab/scripts/*.sh
+        - plugins/homelab/third-party/*
+        - plugins/homelab/skills/**/*
+        - docs/TOOLS.md
+        - .ci/*
+  image: $CI_IMAGE
+  script:
+    - python3 .ci/check_manifests.py
+    - python3 .ci/check_skill_tools.py
+    - python3 .ci/check_skills.py
+
+# Claude Code's own manifest validation. Not --strict: a missing version is a
+# warning, and the plugin has none on purpose (lint:manifests).
+lint:plugin:
+  stage: lint
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - changes:
+        - .claude-plugin/**/*
+        - plugins/**/*
+        - .gitlab-ci.yml
+  image: node:26-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc
+  variables:
+    CLAUDE_CODE_VERSION: "2.1.352"
+  script:
+    - npx -y "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION" plugin validate .
+
+test:python:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    # TOOLS.md is generated and checked by a test; this file pins the uv and python image versions the job runs on.
+    - changes:
+        - plugins/homelab/server/**/*
+        - docs/TOOLS.md
+        - .gitlab-ci.yml
+  stage: test
+  # Astral's uv image: uv comes from ghcr.io, not from a pip install off PyPI.
+  # Its -python3.15 suffix must match plugins/homelab/server/.python-version.
+  image: ghcr.io/astral-sh/uv:0.14.0-python3.15-trixie-slim@sha256:864fec3566dc96fed76c6cc5aeb3b7d4f508f857b9ab976f418afcc502baafcf
+  variables:
+    UV_CACHE_DIR: $CI_PROJECT_DIR/.uv-cache
+    UV_PYTHON_DOWNLOADS: never
+    # The build directory is its own mount; hard links into it fail.
+    UV_LINK_MODE: copy
+  # The job takes under two minutes; a stalled PyPI download fails it here
+  # instead of at the project's one-hour limit.
+  timeout: 10m
+  # uv's GitLab guide: key on uv.lock, keep only wheels built from source
+  # (uv cache prune --ci in after_script).
+  cache:
+    key:
+      files: [plugins/homelab/server/uv.lock]
+    paths: [.uv-cache]
+  before_script:
+    - cd plugins/homelab/server
+    # --locked also fails when uv.lock no longer matches pyproject.toml.
+    - uv sync --locked
+  script:
+    - uv run --locked ruff check src tests
+    - uv run --locked ruff format --check src tests
+    - uv run --locked pyright
+    - uv run --locked pytest --cov --cov-report=term --cov-report=xml:coverage.xml
+  coverage: '/^TOTAL.*\s(\d+)%$/'
+  artifacts:
+    when: always
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: plugins/homelab/server/coverage.xml
+  after_script:
+    - uv cache prune --ci
+
+# Known vulnerabilities in the locked runtime dependencies (uv.lock and the npm
+# servers' package-lock.json), with the trivy the
+# CI image bakes. It also runs on the scheduled pipeline, so a new advisory
+# against an unchanged lock still surfaces.
+scan:deps:
+  stage: scan
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - changes:
+        - plugins/homelab/server/uv.lock
+        - plugins/homelab/third-party/package-lock.json
+        - .config/.trivyignore.yaml
+        - .gitlab-ci.yml
+  image: $CI_IMAGE
+  variables:
+    TRIVY_CACHE_DIR: $CI_PROJECT_DIR/.trivycache
+  cache:
+    key: trivy-db
+    paths: [.trivycache]
+  script:
+    - trivy fs --quiet --scanners vuln --exit-code 1 --ignore-unfixed --ignorefile .config/.trivyignore.yaml --skip-dirs plugins/homelab/server/.venv plugins/homelab

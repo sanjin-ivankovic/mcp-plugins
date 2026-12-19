@@ -1,0 +1,41 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Renovate configuration for mcp-plugins (Python server, pinned MCP servers, CI)",
+  "dependencyDashboard": {
+    "title": "Renovate Dashboard: mcp-plugins"
+  },
+  "extends": [
+    "local>homelab/renovate",
+    "local>homelab/renovate:ci-variables",
+    "local>homelab/renovate:ci-components",
+    "local>homelab/renovate:lane-core(plugins/homelab/third-party/**)"
+  ],
+  "enabledManagers": ["pep621", "pyenv", "gitlabci", "pre-commit", "npm", "custom.regex"],
+  "npm": {
+    "description": "The third-party MCP servers: exact versions in package.json, the whole tree in package-lock.json",
+    "managerFilePatterns": ["/^plugins/homelab/third-party/package\\.json$/"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Claude Code version the CI lint:plugin job validates the manifests with",
+      "managerFilePatterns": ["/^\\.gitlab-ci\\.yml$/"],
+      "matchStrings": ["CLAUDE_CODE_VERSION: \"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "@anthropic-ai/claude-code",
+      "datasourceTemplate": "npm"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Claude Code (CI lint:plugin, a customManager in .gitlab-ci.yml) releases several times a week, so it comes on the Monday run only.",
+      "matchDepNames": ["@anthropic-ai/claude-code"],
+      "schedule": ["* 0-6 * * 1"]
+    },
+    {
+      "description": "One Python version in two places: plugins/homelab/server/.python-version (what uv runs locally and in the plugin) and the -python3.X suffix of the CI uv image. Renovate keeps an image tag's suffix, so it cannot move them together; a lone .python-version bump would leave test:python without its interpreter. Upgrade Python by hand in both.",
+      "matchManagers": ["pyenv"],
+      "matchDepNames": ["python"],
+      "enabled": false
+    }
+  ]
+}
