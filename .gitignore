@@ -1,0 +1,27 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+.trivycache/
+
+# Local config and secrets never belong in this repo
+config.toml
+.env
+secrets/
+kubeconfig*
+.mcp.json
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# claude plugin eval output, one directory per run
+plugins/homelab/evals/results/
+# Written by make eval from the registered tools
+plugins/homelab/evals/mocks/*/_tools.json

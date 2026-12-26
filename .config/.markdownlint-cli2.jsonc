@@ -1,0 +1,80 @@
+{
+  // Ignore files referenced by .gitignore (only valid at root)
+  "gitignore": true,
+  // Configuration for markdownlint CLI and VS Code extension
+  "ignores": [
+    // Claude rules and skills (not human-facing docs)
+    ".claude/**",
+    // Plugin skills are agent instructions, same as .claude/ skills
+    "plugins/*/skills/**",
+    // Eval prompts, rubrics and mocked tool results (JSON bodies in .md files);
+    // a --fix run would rewrite their URLs and keys and break what they test
+    "plugins/*/evals/**",
+    // License files (plain text, not markdown)
+    "LICENSE"
+  ],
+  // Lint rules
+  "config": {
+    "code-block-style": {
+      "style": "fenced"
+    },
+    "code-fence-style": {
+      "style": "backtick"
+    },
+    "emphasis-style": {
+      "style": "asterisk"
+    },
+    "fenced-code-language": {
+      "allowed_languages": [
+        "bash",
+        "html",
+        "javascript",
+        "json",
+        "markdown",
+        "text",
+        "yaml"
+      ],
+      "language_only": true
+    },
+    "heading-style": {
+      "style": "atx"
+    },
+    "hr-style": {
+      "style": "---"
+    },
+    "line-length": {
+      "strict": true,
+      "code_blocks": false
+    },
+    "link-image-style": {
+      "collapsed": false,
+      "shortcut": false,
+      "url_inline": false
+    },
+    "no-duplicate-heading": {
+      "siblings_only": true
+    },
+    "ol-prefix": {
+      "style": "ordered"
+    },
+    "proper-names": {
+      "code_blocks": false,
+      "names": [
+        "CommonMark",
+        "JavaScript",
+        "Markdown",
+        "markdownlint",
+        "Node.js"
+      ]
+    },
+    "reference-links-images": {
+      "shortcut_syntax": true
+    },
+    "strong-style": {
+      "style": "asterisk"
+    },
+    "ul-style": {
+      "style": "dash"
+    }
+  }
+}

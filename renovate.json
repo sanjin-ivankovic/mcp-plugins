@@ -1,0 +1,36 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Renovate configuration for mcp-plugins (Python server, pinned MCP servers, CI)",
+  "dependencyDashboard": {
+    "title": "Renovate Dashboard: mcp-plugins"
+  },
+  "extends": [
+    "local>homelab/renovate",
+    "local>homelab/renovate:ci-variables",
+    "local>homelab/renovate:ci-components",
+    "local>homelab/renovate:lane-core(plugins/homelab/third-party/**)"
+  ],
+  "enabledManagers": ["pep621", "gitlabci", "pre-commit", "npm", "custom.regex"],
+  "npm": {
+    "description": "The third-party MCP servers: exact versions in package.json, the whole tree in package-lock.json",
+    "managerFilePatterns": ["/^plugins/homelab/third-party/package\\.json$/"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "trivy image make audit runs",
+      "managerFilePatterns": ["/^Makefile$/"],
+      "matchStrings": [
+        "TRIVY_IMAGE := (?<depName>aquasec/trivy):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Claude Code (CI lint:plugin, tracked by the ci-variables preset) releases several times a week, so it comes on the Monday run only.",
+      "matchDepNames": ["@anthropic-ai/claude-code"],
+      "schedule": ["* 0-6 * * 1"]
+    }
+  ]
+}
